@@ -32,3 +32,78 @@ function loadBrand(){$("#brandName").value=brand.name||"";$("#tagline").value=br
 $("#brandColor").oninput=()=>$("#colorText").textContent=$("#brandColor").value.toUpperCase();
 $("#saveBrand").onclick=()=>{brand={name:$("#brandName").value.trim()||"PIXORA STUDIO",tagline:$("#tagline").value.trim(),color:$("#brandColor").value};localStorage.setItem("pixora_brand",JSON.stringify(brand));updatePreview();toast("Brand kit saved on this device")};
 renderCampaigns();renderRecent();loadBrand();
+
+// PIXORA authenticated cloud workspace (Garage Supabase project; isolated px_ tables).
+(function(){
+  const cfg=window.PIXORA_CONFIG;
+  if(!cfg || !window.supabase){console.error("PIXORA Supabase client is unavailable.");return;}
+  const client=window.supabase.createClient(cfg.SUPABASE_URL,cfg.SUPABASE_PUBLISHABLE_KEY);
+  let currentUser=null, busy=false;
+  const gate=document.createElement("div");
+  gate.id="authGate";
+  gate.innerHTML='<div class="auth-box"><div class="auth-logo">✦ pixora<span>.ai</span></div><small class="eyebrow">YOUR GLOBAL AI CREATIVE STUDIO</small><h1 id="authTitle">Welcome back</h1><p id="authIntro">Sign in to access your private campaigns and brand kit.</p><form id="authForm"><label>Email address<input id="authEmail" type="email" autocomplete="email" required placeholder="you@example.com"></label><label>Password<input id="authPassword" type="password" autocomplete="current-password" minlength="8" required placeholder="At least 8 characters"></label><button class="primary wide" id="authSubmit">Sign in →</button></form><button id="authSwitch" class="auth-switch">New to PIXORA? Create an account</button><p id="authMessage" class="auth-message">Your campaigns are private to your account.</p><small class="auth-foot">By continuing, you agree to use PIXORA responsibly.</small></div>';
+  document.body.appendChild(gate);
+  const headerRight=document.querySelector(".right");
+  if(headerRight){const signout=document.createElement("button");signout.id="signOut";signout.textContent="Sign out";signout.className="signout";headerRight.appendChild(signout);signout.onclick=async()=>{await client.auth.signOut();};}
+  let signup=false;
+  function message(t,error=false){const e=document.getElementById("authMessage");e.textContent=t;e.style.color=error?"#c45b69":"#7b67cf";}
+  document.getElementById("authSwitch").onclick=()=>{signup=!signup;document.getElementById("authTitle").textContent=signup?"Create your account":"Welcome back";document.getElementById("authIntro").textContent=signup?"Create a private workspace for your creative campaigns.":"Sign in to access your private campaigns and brand kit.";document.getElementById("authSubmit").textContent=signup?"Create account →":"Sign in →";document.getElementById("authSwitch").textContent=signup?"Already have an account? Sign in":"New to PIXORA? Create an account";document.getElementById("authPassword").autocomplete=signup?"new-password":"current-password";message("Use an email address you can access.");};
+  document.getElementById("authForm").onsubmit=async e=>{
+    e.preventDefault();const btn=document.getElementById("authSubmit");btn.disabled=true;btn.textContent="Please wait…";
+    const email=document.getElementById("authEmail").value.trim(),password=document.getElementById("authPassword").value;
+    try{
+      const result=signup?await client.auth.signUp({email,password}):await client.auth.signInWithPassword({email,password});
+      if(result.error)throw result.error;
+      if(signup && !result.data.session){message("Account created. Check your email to confirm it, then sign in.");return;}
+      message("Account ready.");
+    }catch(err){message(err.message||"Authentication failed.",true);}
+    finally{btn.disabled=false;btn.textContent=signup?"Create account →":"Sign in →";}
+  };
+  function mediaPath(userId,name){return userId+"/"+Date.now()+"-"+Math.random().toString(36).slice(2)+"-"+name;}
+  async function upload(path,file,contentType){const {error}=await client.storage.from(cfg.STORAGE_BUCKET).upload(path,file,{contentType,upsert:false});if(error)throw error;return path;}
+  async function signed(path){if(!path)return "";const {data,error}=await client.storage.from(cfg.STORAGE_BUCKET).createSignedUrl(path,3600);if(error)throw error;return data.signedUrl;}
+  async function refreshCloud(){
+    const {data:rows,error}=await client.from("px_campaigns").select("*").order("created_at",{ascending:false}).limit(50);
+    if(error)throw error;
+    campaigns=await Promise.all((rows||[]).map(async r=>({id:r.id,name:r.product_name,style:r.style,created:r.created_at,poster:await signed(r.poster_path),copy:{caption:r.caption||"",marketplace:r.marketplace_description||""}})));
+    localStorage.setItem("pixora_campaigns_"+currentUser.id,JSON.stringify(campaigns));
+    renderCampaigns();renderRecent();
+    const {data:kit,error:kitErr}=await client.from("px_brand_kits").select("*").maybeSingle();
+    if(kitErr)throw kitErr;
+    if(kit){brand={name:kit.brand_name,tagline:kit.tagline||"",color:kit.brand_color||"#a58bff"};localStorage.setItem("pixora_brand_"+currentUser.id,JSON.stringify(brand));loadBrand();}
+    const profileName=currentUser.email||"My workspace";
+    const profile=document.querySelector(".profile span b");if(profile)profile.textContent=profileName;
+  }
+  async function saveCloudCampaign(){
+    if(busy)return;busy=true;const btn=document.getElementById("generate");btn.disabled=true;btn.textContent="Saving to your private workspace…";
+    try{
+      if(!photo)throw Error("Upload a product photo first.");
+      const n=document.getElementById("name").value.trim();if(!n)throw Error("Add a product name first.");
+      const posterBlob=await makePoster(),copyText=makeCopy(n,document.getElementById("details").value.trim(),document.getElementById("price").value,document.getElementById("currency").value);
+      const base=slug(n),sourcePath=mediaPath(currentUser.id,base+"-source."+((photo.type.split("/")[1])||"jpg")),posterPath=mediaPath(currentUser.id,base+"-poster.png");
+      await upload(sourcePath,photo,photo.type);await upload(posterPath,posterBlob,"image/png");
+      const channels=Array.from(document.querySelectorAll(".channels input:checked")).map(x=>x.value);
+      const payload={user_id:currentUser.id,product_name:n,product_description:document.getElementById("details").value.trim(),category:document.getElementById("category").value,price:document.getElementById("price").value?Number(document.getElementById("price").value):null,currency:document.getElementById("currency").value,style:styleName,channels,source_image_path:sourcePath,poster_path:posterPath,caption:copyText.caption,marketplace_description:copyText.marketplace,status:"ready"};
+      const {data:row,error}=await client.from("px_campaigns").insert(payload).select().single();if(error)throw error;
+      const posterUrl=await signed(row.poster_path);const item={id:row.id,name:n,style:styleName,created:row.created_at,poster:posterUrl,copy:copyText};campaigns.unshift(item);renderCampaigns();renderRecent();showResult(item);message("Campaign saved securely to your account.");
+    }catch(err){toast(err.message||"Could not save campaign.");}
+    finally{busy=false;btn.disabled=false;btn.textContent="✦ Build my campaign　→";}
+  }
+  document.getElementById("generate").addEventListener("click",e=>{e.preventDefault();e.stopImmediatePropagation();saveCloudCampaign();},true);
+  document.getElementById("saveBrand").addEventListener("click",async e=>{
+    e.preventDefault();e.stopImmediatePropagation();
+    if(!currentUser)return;
+    const kit={user_id:currentUser.id,brand_name:document.getElementById("brandName").value.trim()||"My Brand",tagline:document.getElementById("tagline").value.trim(),brand_color:document.getElementById("brandColor").value,updated_at:new Date().toISOString()};
+    const {error}=await client.from("px_brand_kits").upsert(kit,{onConflict:"user_id"});if(error){toast(error.message);return;}
+    brand={name:kit.brand_name,tagline:kit.tagline,color:kit.brand_color};localStorage.setItem("pixora_brand_"+currentUser.id,JSON.stringify(brand));updatePreview();toast("Brand kit saved to your account.");
+  },true);
+  async function onSession(session){
+    currentUser=session?.user||null;
+    if(!currentUser){gate.style.display="grid";document.querySelector(".shell").style.visibility="hidden";return;}
+    gate.style.display="none";document.querySelector(".shell").style.visibility="visible";
+    try{await client.from("px_profiles").upsert({id:currentUser.id},{onConflict:"id"});await refreshCloud();}
+    catch(err){toast("Workspace setup: "+(err.message||"Please run the PIXORA database setup SQL."));}
+  }
+  client.auth.onAuthStateChange((_event,session)=>{setTimeout(()=>onSession(session),0);});
+  client.auth.getSession().then(({data})=>onSession(data.session));
+})();
