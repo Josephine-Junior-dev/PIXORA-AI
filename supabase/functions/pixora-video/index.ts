@@ -71,24 +71,51 @@ Deno.serve(async (req) => {
       seconds, size: "720P", aspect_ratio: aspect,
     };
     if (firstFrame) payload.first_frame = firstFrame;
-    let upstream: Response;
-    try {
-      upstream = await fetch(API + "/v1/videos", {
-        method: "POST",
-        headers: { Authorization: "Bearer " + agnesKey, "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-    } catch {
+    // Agnes can temporarily reject jobs when its shared generation queue is full.
+    // Retry transient queue/availability errors without reserving another PIXORA credit.
+    let upstream: Response | null = null;
+    let result: any = {};
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        upstream = await fetch(API + "/v1/videos", {
+          method: "POST",
+          headers: { Authorization: "Bearer " + agnesKey, "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        result = await upstream.clone().json().catch(() => ({}));
+        const providerMessage = (findString(result, ["message", "error", "detail"]) || "").toLowerCase();
+        const queueBusy = /queue|busy|overload|too many requests|try again later/.test(providerMessage)
+          || upstream.status === 429 || upstream.status === 503;
+        if (!queueBusy || attempt === 2) break;
+        await new Promise(resolve => setTimeout(resolve, 2500 * (attempt + 1)));
+      } catch {
+        if (attempt === 2) break;
+        await new Promise(resolve => setTimeout(resolve, 2500 * (attempt + 1)));
+      }
+    }
+    if (!upstream) {
       await admin.from("px_video_jobs").update({ status: "failed", error_message: "Could not reach video provider." }).eq("id", job.id);
       await admin.rpc("px_release_video_generation", { p_user_id: user.id });
-      return json({ error: "Could not reach the video provider. Your daily attempt has been used; contact support if this persists." }, 502);
+      return json({ error: "PIXORA could not reach the video provider after 3 attempts. Your free attempt has been restored. Please try again shortly." }, 503);
     }
-    const result = await upstream.json().catch(() => ({}));
     if (!upstream.ok) {
-      const reason = findString(result, ["message", "error", "detail"]) || "Video provider rejected the request.";
+      const rawReason = findString(result, ["message", "error", "detail"]) || "Video provider rejected the request.";
+      const queueBusy = /queue|busy|overload|too many requests|try again later/i.test(rawReason)
+        || upstream.status === 429 || upstream.status === 503;
+      const reason = queueBusy
+        ? "Agnes AI's video queue is temporarily full. PIXORA retried automatically, but the provider is still busy. Your free video attempt has been restored. Please wait a few minutes and try again."
+        : rawReason;
       await admin.from("px_video_jobs").update({ status: "failed", error_message: reason }).eq("id", job.id);
       await admin.rpc("px_release_video_generation", { p_user_id: user.id });
-      return json({ error: reason, provider_status: upstream.status }, upstream.status >= 500 ? 502 : 400);
+      return json({ error: reason, retryable: queueBusy, provider_status: upstream.status }, queueBusy ? 503 : (upstream.status >= 500 ? 502 : 400));
+    }
+    // Some provider gateways return HTTP 200 with an error payload.
+    const responseError = findString(result, ["message", "error", "detail"]) || "";
+    if (!findString(result, ["video_id", "id", "task_id"]) && /queue|busy|overload|too many requests|try again later/i.test(responseError)) {
+      const reason = "Agnes AI's video queue is temporarily full. Your free video attempt has been restored. Please wait a few minutes and try again.";
+      await admin.from("px_video_jobs").update({ status: "failed", error_message: reason }).eq("id", job.id);
+      await admin.rpc("px_release_video_generation", { p_user_id: user.id });
+      return json({ error: reason, retryable: true }, 503);
     }
     const videoId = findString(result, ["video_id", "id", "task_id"]);
     if (!videoId) {
