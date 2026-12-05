@@ -52,3 +52,13 @@ begin
 end; $$;
 revoke all on function public.px_reserve_video_generation(uuid) from public, anon, authenticated;
 grant execute on function public.px_reserve_video_generation(uuid) to service_role;
+
+create or replace function public.px_release_video_generation(p_user_id uuid)
+returns void language plpgsql security definer set search_path=public as $$
+declare d date := (now() at time zone 'utc')::date;
+begin
+  update public.px_video_daily_global set generation_count=greatest(0,generation_count-1) where usage_date=d;
+  update public.px_video_daily_users set generation_count=greatest(0,generation_count-1) where usage_date=d and user_id=p_user_id;
+end; $$;
+revoke all on function public.px_release_video_generation(uuid) from public, anon, authenticated;
+grant execute on function public.px_release_video_generation(uuid) to service_role;
