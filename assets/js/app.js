@@ -7,7 +7,7 @@ function go(p){$$(".page").forEach(x=>x.classList.toggle("active",x.id==="page-"
 $$("[data-page]").forEach(b=>b.onclick=()=>go(b.dataset.page));
 $$("[data-go]").forEach(b=>b.onclick=()=>go(b.dataset.go));
 $("#menu").onclick=()=>$("#sidebar").classList.toggle("open");
-$$("[data-tool]").forEach(b=>b.onclick=()=>{go("create");if(b.dataset.tool==="video")toast("Video creation is planned for the next release.");else if(b.dataset.tool==="copy")setTimeout(()=>$("#name").focus(),100);else setTimeout(()=>$("#drop").scrollIntoView({behavior:"smooth"}),100)});
+$("[data-tool]").forEach(b=>b.onclick=()=>{if(b.dataset.tool==="video"){go("video");return}go("create");if(b.dataset.tool==="copy")setTimeout(()=>$("#name").focus(),100);else setTimeout(()=>$("#drop").scrollIntoView({behavior:"smooth"}),100)});
 function esc(v){return String(v||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function setPhoto(f){if(!f)return;if(!/^image\/(jpeg|png|webp)$/.test(f.type)){toast("Choose a JPG, PNG or WEBP image.");return}if(f.size>12*1024*1024){toast("Please use an image smaller than 12 MB.");return}if(photoURL)URL.revokeObjectURL(photoURL);photo=f;photoURL=URL.createObjectURL(f);$("#thumb").src=photoURL;$("#filename").textContent=f.name;$("#filesize").textContent=(f.size/1048576).toFixed(2)+" MB · Ready";$("#drop").classList.add("hidden");$("#filebox").classList.remove("hidden");updatePreview()}
 $("#file").onchange=e=>setPhoto(e.target.files[0]);
