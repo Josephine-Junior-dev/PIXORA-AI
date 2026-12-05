@@ -41,11 +41,23 @@ renderCampaigns();renderRecent();loadBrand();
   let currentUser=null, busy=false;
   const gate=document.createElement("div");
   gate.id="authGate";
-  gate.innerHTML='<div class="auth-box"><div class="auth-logo">✦ pixora<span>.ai</span></div><small class="eyebrow">YOUR GLOBAL AI CREATIVE STUDIO</small><h1 id="authTitle">Welcome back</h1><p id="authIntro">Sign in to access your private campaigns and brand kit.</p><form id="authForm"><label>Email address<input id="authEmail" type="email" autocomplete="email" required placeholder="you@example.com"></label><label>Password<input id="authPassword" type="password" autocomplete="current-password" minlength="8" required placeholder="At least 8 characters"></label><button class="primary wide" id="authSubmit">Sign in →</button></form><button id="authSwitch" class="auth-switch">New to PIXORA? Create an account</button><p id="authMessage" class="auth-message">Your campaigns are private to your account.</p><small class="auth-foot">By continuing, you agree to use PIXORA responsibly.</small></div>';
+  gate.innerHTML='<div class="auth-box"><div class="auth-logo">✦ pixora<span>.ai</span></div><small class="eyebrow">YOUR GLOBAL AI CREATIVE STUDIO</small><h1 id="authTitle">Welcome back</h1><p id="authIntro">Sign in to access your private campaigns and brand kit.</p><form id="authForm"><label>Email address<input id="authEmail" type="email" autocomplete="email" required placeholder="you@example.com"></label><label>Password<input id="authPassword" type="password" autocomplete="current-password" minlength="8" required placeholder="At least 8 characters"></label><button class="primary wide" id="authSubmit">Sign in →</button></form><button id="authSwitch" class="auth-switch">New to PIXORA? Create an account</button><button type="button" id="forgotPassword" class="auth-switch">Forgot your password?</button><p id="authMessage" class="auth-message">Your campaigns are private to your account.</p><small class="auth-foot">By continuing, you agree to use PIXORA responsibly.</small></div>';
   document.body.appendChild(gate);
   const headerRight=document.querySelector(".right");
   if(headerRight){const signout=document.createElement("button");signout.id="signOut";signout.textContent="Sign out";signout.className="signout";headerRight.appendChild(signout);signout.onclick=async()=>{await client.auth.signOut();};}
   let signup=false;
+  const forgot=document.getElementById("forgotPassword");
+  forgot.onclick=async()=>{
+    const email=document.getElementById("authEmail").value.trim();
+    if(!email){message("Enter your Gmail address first, then tap Forgot your password.",true);document.getElementById("authEmail").focus();return;}
+    forgot.disabled=true;forgot.textContent="Sending recovery email…";
+    try{
+      const {error}=await client.auth.resetPasswordForEmail(email,{redirectTo:window.location.origin+window.location.pathname});
+      if(error)throw error;
+      message("Password reset email sent. Check your Gmail inbox and spam folder, then open the reset link on this device.");
+    }catch(err){message(err.message||"Could not send password reset email.",true);}
+    finally{forgot.disabled=false;forgot.textContent="Forgot your password?";}
+  };
   function message(t,error=false){const e=document.getElementById("authMessage");e.textContent=t;e.style.color=error?"#c45b69":"#7b67cf";}
   document.getElementById("authSwitch").onclick=()=>{signup=!signup;document.getElementById("authTitle").textContent=signup?"Create your account":"Welcome back";document.getElementById("authIntro").textContent=signup?"Create a private workspace for your creative campaigns.":"Sign in to access your private campaigns and brand kit.";document.getElementById("authSubmit").textContent=signup?"Create account →":"Sign in →";document.getElementById("authSwitch").textContent=signup?"Already have an account? Sign in":"New to PIXORA? Create an account";document.getElementById("authPassword").autocomplete=signup?"new-password":"current-password";message("Use an email address you can access.");};
   document.getElementById("authForm").onsubmit=async e=>{
@@ -104,6 +116,18 @@ renderCampaigns();renderRecent();loadBrand();
     try{await client.from("px_profiles").upsert({id:currentUser.id},{onConflict:"id"});await refreshCloud();}
     catch(err){toast("Workspace setup: "+(err.message||"Please run the PIXORA database setup SQL."));}
   }
-  client.auth.onAuthStateChange((_event,session)=>{setTimeout(()=>onSession(session),0);});
+  client.auth.onAuthStateChange((event,session)=>{
+    if(event==="PASSWORD_RECOVERY"){
+      setTimeout(async()=>{
+        const next=prompt("Enter a new PIXORA password (at least 8 characters):");
+        if(!next)return;
+        if(next.length<8){message("Password must be at least 8 characters.",true);return;}
+        const {error}=await client.auth.updateUser({password:next});
+        if(error){message(error.message,true);return;}
+        message("Password updated. You are now signed in.");
+      },300);
+    }
+    setTimeout(()=>onSession(session),0);
+  });
   client.auth.getSession().then(({data})=>onSession(data.session));
 })();
