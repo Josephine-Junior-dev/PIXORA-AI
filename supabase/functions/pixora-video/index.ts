@@ -64,7 +64,7 @@ Deno.serve(async (req) => {
       user_id: user.id, provider: "agnes-ai", provider_model: MODEL, mode, prompt,
       aspect_ratio: aspect, duration_seconds: seconds, status: "queued",
     }).select("id").single();
-    if (jobError) return json({ error: "Could not create your video record." }, 500);
+    if (jobError) { await admin.rpc("px_release_video_generation", { p_user_id: user.id }); return json({ error: "Could not create your video record." }, 500); }
 
     const payload: Record<string, unknown> = {
       model: MODEL, prompt, mode: mode === "image" ? "img2video" : "text",
@@ -79,7 +79,7 @@ Deno.serve(async (req) => {
         body: JSON.stringify(payload),
       });
     } catch {
-      await admin.from("px_video_jobs").update({ status: "failed", error_message: "Could not reach video provider." }).eq("id", job.id);
+      await admin.from("px_video_jobs").update({ status: "failed", error_message: "Could not reach video provider." }).eq("id", job.id);\n      await admin.rpc("px_release_video_generation", { p_user_id: user.id });
       return json({ error: "Could not reach the video provider. Your daily attempt has been used; contact support if this persists." }, 502);
     }
     const result = await upstream.json().catch(() => ({}));
@@ -90,7 +90,7 @@ Deno.serve(async (req) => {
     }
     const videoId = findString(result, ["video_id", "id", "task_id"]);
     if (!videoId) {
-      await admin.from("px_video_jobs").update({ status: "failed", error_message: "Provider did not return a video ID." }).eq("id", job.id);
+      await admin.from("px_video_jobs").update({ status: "failed", error_message: "Provider did not return a video ID." }).eq("id", job.id);\n      await admin.rpc("px_release_video_generation", { p_user_id: user.id });
       return json({ error: "The video provider did not return a task ID. Please try again later." }, 502);
     }
     await admin.from("px_video_jobs").update({ provider_video_id: videoId, status: "processing" }).eq("id", job.id);
