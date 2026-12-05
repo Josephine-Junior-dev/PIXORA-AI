@@ -19,3 +19,12 @@
 #aiVideoStatus{color:#745bdd;font-size:9px;font-weight:800}
 #videoPreview{max-height:560px;object-fit:contain}
 @media(max-width:600px){.prompt-examples button{font-size:8px;padding:7px 8px}.ai-history-row{align-items:flex-start;flex-direction:column}}
+
+/* Scripture video editor */
+#editCanvasWrap{display:block;min-height:0;background:#19182e;padding:12px}
+#editCanvasWrap video{display:block;width:100%;margin-bottom:10px}
+#editCanvas{max-height:560px;object-fit:contain}
+#editDownload{display:block;text-align:center;text-decoration:none;margin-top:12px}
+#editStatus{font-size:9px;color:#745bdd;font-weight:800}
+#page-editor .row{grid-template-columns:1fr 1fr;margin-top:12px}
+@media(max-width:520px){#editCanvasWrap{padding:8px}#page-editor .row{grid-template-columns:1fr 1fr}}
