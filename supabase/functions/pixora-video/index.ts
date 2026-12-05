@@ -144,8 +144,16 @@ Deno.serve(async (req) => {
     const failed = ["failed", "error", "cancelled"].includes(rawStatus);
     const complete = !!videoUrl || ["completed", "complete", "succeeded", "success", "done"].includes(rawStatus);
     if (failed) {
-      const reason = findString(result, ["error", "message", "fail_reason"]) || "The video provider could not complete this generation.";
-      await admin.from("px_video_jobs").update({ status: "failed", error_message: reason, updated_at: new Date().toISOString() }).eq("id", job.id);
+      const providerReason = findString(result, ["error", "message", "fail_reason"]) || "The video provider could not complete this generation.";
+      const queueBusy = /queue|busy|overload|too many requests|try again later/i.test(providerReason);
+      const reason = queueBusy
+        ? "Agnes AI's video queue became full while processing. Your free video attempt has been restored. Please wait a few minutes and try again."
+        : providerReason + " If the provider could not complete the video, your free attempt has been restored.";
+      // Only the first request that changes processing -> failed releases the reservation.
+      const { data: changed } = await admin.from("px_video_jobs")
+        .update({ status: "failed", error_message: reason, updated_at: new Date().toISOString() })
+        .eq("id", job.id).eq("status", "processing").select("id");
+      if (changed && changed.length) await admin.rpc("px_release_video_generation", { p_user_id: user.id });
       return json({ status: "failed", error: reason, job_id: job.id });
     }
     if (complete && videoUrl) {
