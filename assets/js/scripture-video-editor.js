@@ -17,6 +17,8 @@
   ctx.drawImage(video,(w-dw)/2,(h-dh)/2,dw,dh);
   const words=text(),reference=ref();
   if(words||reference){
+   const fontSize=Math.max(27,Math.min(52,Math.round(w/20)));
+   ctx.font="600 "+fontSize+"px Georgia";
    const lines=words.split("\n").flatMap(line=>{const out=[];let row="";line.split(/\s+/).forEach(word=>{const next=row?row+" "+word:word;if(ctx.measureText(next).width>w-100&&row){out.push(row);row=word;}else row=next;});if(row)out.push(row);return out;});
    const fontSize=Math.max(27,Math.min(52,Math.round(w/20)));
    ctx.font="600 "+fontSize+"px Georgia";const lineH=fontSize*1.35;
