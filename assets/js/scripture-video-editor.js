@@ -28,7 +28,7 @@
    if(reference){ctx.font="700 "+Math.round(fontSize*.62)+"px Arial";ctx.fillStyle="#f5d88b";ctx.fillText(reference,w/2,y+35+lines.length*lineH+fontSize*.35,w-110);}
   }
  }
- function loop(){if(!recording){draw();raf=requestAnimationFrame(loop);}}
+ function loop(){draw();raf=requestAnimationFrame(loop);}
  fileInput.addEventListener("change",()=>{
   const f=fileInput.files&&fileInput.files[0];if(!f)return;
   if(!f.type.startsWith("video/")){alert("Please choose a video file.");fileInput.value="";return;}
@@ -42,7 +42,7 @@
   const ratio=video.videoWidth/video.videoHeight;
   canvas.width=ratio>=1?1280:720;canvas.height=Math.round(canvas.width/ratio);
   if(canvas.height>1280){canvas.height=1280;canvas.width=Math.round(canvas.height*ratio);}
-  video.currentTime=0;video.pause();draw();$("editCanvasWrap").classList.remove("hidden");say("VIDEO READY");
+  video.currentTime=0;video.pause();cancelAnimationFrame(raf);loop();$("editCanvasWrap").classList.remove("hidden");say("VIDEO READY");
  });
  ["editScripture","editReference"].forEach(id=>$(id).addEventListener("input",draw));
  $("editPlay").addEventListener("click",async()=>{
