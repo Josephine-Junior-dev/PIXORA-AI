@@ -79,18 +79,21 @@ Deno.serve(async (req) => {
         body: JSON.stringify(payload),
       });
     } catch {
-      await admin.from("px_video_jobs").update({ status: "failed", error_message: "Could not reach video provider." }).eq("id", job.id);\n      await admin.rpc("px_release_video_generation", { p_user_id: user.id });
+      await admin.from("px_video_jobs").update({ status: "failed", error_message: "Could not reach video provider." }).eq("id", job.id);
+      await admin.rpc("px_release_video_generation", { p_user_id: user.id });
       return json({ error: "Could not reach the video provider. Your daily attempt has been used; contact support if this persists." }, 502);
     }
     const result = await upstream.json().catch(() => ({}));
     if (!upstream.ok) {
       const reason = findString(result, ["message", "error", "detail"]) || "Video provider rejected the request.";
       await admin.from("px_video_jobs").update({ status: "failed", error_message: reason }).eq("id", job.id);
+      await admin.rpc("px_release_video_generation", { p_user_id: user.id });
       return json({ error: reason, provider_status: upstream.status }, upstream.status >= 500 ? 502 : 400);
     }
     const videoId = findString(result, ["video_id", "id", "task_id"]);
     if (!videoId) {
-      await admin.from("px_video_jobs").update({ status: "failed", error_message: "Provider did not return a video ID." }).eq("id", job.id);\n      await admin.rpc("px_release_video_generation", { p_user_id: user.id });
+      await admin.from("px_video_jobs").update({ status: "failed", error_message: "Provider did not return a video ID." }).eq("id", job.id);
+      await admin.rpc("px_release_video_generation", { p_user_id: user.id });
       return json({ error: "The video provider did not return a task ID. Please try again later." }, 502);
     }
     await admin.from("px_video_jobs").update({ provider_video_id: videoId, status: "processing" }).eq("id", job.id);
