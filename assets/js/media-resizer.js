@@ -39,7 +39,7 @@
  }
  async function resizeVideo(w,h){
   if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream)throw Error("Video export is not supported in this browser. Try the latest Chrome.");
-  const v=document.createElement("video");v.src=sourceUrl;v.muted=true;v.playsInline=true;v.preload="auto";
+  const v=document.createElement("video");v.src=sourceUrl;v.muted=false;v.playsInline=true;v.preload="auto";
   await new Promise((resolve,reject)=>{v.onloadedmetadata=resolve;v.onerror=()=>reject(Error("Could not open this video format."));});
   if(!Number.isFinite(v.duration)||v.duration<=0)throw Error("This video has no readable duration.");
   if(v.duration>180)throw Error("For this browser-based tool, videos must be 3 minutes or shorter.");
